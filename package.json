@@ -39,6 +39,7 @@
   },
   "homepage": "https://github.com/Intel-IoT-Club/smart_grocery_backend#readme",
   "dependencies": {
+    "bcryptjs": "^3.0.2",
     "body-parser": "^1.20.3",
     "cors": "^2.8.5",
     "dotenv": "^16.4.7",
@@ -47,6 +48,7 @@
     "express-validator": "^7.2.0",
     "helmet": "^8.0.0",
     "joi": "^17.13.3",
+    "jsonwebtoken": "^9.0.2",
     "mongoose": "^8.12.1",
     "winston": "^3.15.0"
   },

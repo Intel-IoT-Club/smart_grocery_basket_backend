@@ -1,191 +1,84 @@
-const express = require('express');
-const mongoose = require('mongoose');
-const cors = require('cors');
+// Load environment variables at the very top
 require('dotenv').config();
 
-// Import routes
+const express = require('express');
+const cors = require('cors');
+const mongoose = require('mongoose');
+
+// --- Modular Imports ---
+// Import configurations and the database connector
+const { config } = require('./config/index');
+const { connectDB } = require('./config/database');
+
+// Import all middleware functions
+const { 
+  requestLogger, 
+  errorHandler, 
+  notFoundHandler, 
+  sanitizeInput 
+} = require('./middleware');
+
+// Import all route handlers
 const productRoutes = require('./routes/productRoutes');
+const authRoutes = require('./routes/auth.routes');
+const cartRoutes = require('./routes/cart.routes'); // <-- New Cart Routes
 
+// --- App Initialization ---
 const app = express();
-const PORT = process.env.PORT || 5001;
 
-// Security and CORS Configuration
-const corsOptions = {
-    origin: function (origin, callback) {
-        // List of allowed origins
-        const allowedOrigins = [
-            'http://localhost:3000',
-            'http://localhost:3001', 
-            'https://smart-grocery-basket-frontend.vercel.app'
-        ];
-        
-        // Allow requests with no origin (like mobile apps or curl requests)
-        if (!origin) return callback(null, true);
-        
-        // Check if the origin is in our allowed list
-        if (allowedOrigins.includes(origin)) {
-            return callback(null, true);
-        } else {
-            return callback(new Error('Not allowed by CORS'));
-        }
-    },
-    credentials: true,
-    optionsSuccessStatus: 200,
-    methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
-    allowedHeaders: ['Content-Type', 'Authorization']
-};
+// --- 1. Core Middleware (Order is important!) ---
+// Enable CORS with options from your config file
+app.use(cors({ origin: config.corsOrigins, credentials: true }));
 
-// Middleware
-app.use(cors(corsOptions));
-app.use(express.json({ limit: '10mb' })); // Add size limit for security
-app.use(express.urlencoded({ extended: true, limit: '10mb' }));
+// Body parsers for JSON and URL-encoded data
+app.use(express.json({ limit: config.jsonLimit }));
+app.use(express.urlencoded({ extended: true, limit: config.jsonLimit }));
 
-// Handle preflight requests for all routes
-app.options('*', cors(corsOptions));
+// Sanitize user input to prevent XSS attacks
+app.use(sanitizeInput);
 
-// Request logging middleware for development
-if (process.env.NODE_ENV !== 'production') {
-    app.use((req, res, next) => {
-        console.log(`${new Date().toISOString()} - ${req.method} ${req.path}`);
-        next();
-    });
-}
+// Log incoming requests
+app.use(requestLogger);
 
-// Health check endpoint
+
+// --- 2. API Routes ---
+const apiRouter = express.Router();
+app.use('/api/v1', apiRouter); // Set a base path for all v1 routes
+
+apiRouter.use('/products', productRoutes);
+apiRouter.use('/auth', authRoutes);
+apiRouter.use('/cart', cartRoutes);
+
+
+// --- 3. Health Check & Root Endpoints ---
 app.get('/health', (req, res) => {
-    res.status(200).json({
-        status: 'OK',
-        timestamp: new Date().toISOString(),
-        service: 'Smart Grocery Basket API',
-        version: '1.0.0'
-    });
+    res.status(200).json({ status: 'OK', timestamp: new Date().toISOString() });
 });
-
-// API Routes
-app.use('/api/products', productRoutes);
-
-// Root endpoint with API information
 app.get('/', (req, res) => {
-    res.json({
-        message: 'Smart Grocery Basket API',
-        version: '1.0.0',
-        endpoints: {
-            health: '/health',
-            products: '/api/products'
-        },
-        documentation: 'API Documentation available at /api/docs'
-    });
+    res.json({ message: 'Smart Grocery Basket API is running.' });
 });
 
-// Global error handling middleware
-app.use((error, req, res, next) => {
-    console.error('Unhandled error:', error);
-    
-    // Don't leak error details in production
-    const message = process.env.NODE_ENV === 'production' 
-        ? 'Internal server error' 
-        : error.message;
-    
-    res.status(error.status || 500).json({
-        success: false,
-        error: message,
-        ...(process.env.NODE_ENV !== 'production' && { stack: error.stack })
-    });
-});
 
-// Handle 404 for undefined routes
-app.use('*', (req, res) => {
-    res.status(404).json({
-        success: false,
-        error: 'Route not found',
-        message: `Cannot ${req.method} ${req.originalUrl}`
-    });
-});
+// --- 4. Error Handling Middleware (Must be last!) ---
+// Handle requests to undefined routes
+app.use(notFoundHandler);
 
-// Database Connection with better error handling
-const connectDB = async () => {
-    try {
-        const mongoOptions = {
-            maxPoolSize: 10,
-            serverSelectionTimeoutMS: 5000,
-            socketTimeoutMS: 45000,
-            family: 4 // Use IPv4, skip trying IPv6
-        };
+// Handle all other errors thrown in the application
+app.use(errorHandler);
 
-        await mongoose.connect(process.env.MONGO_URI, mongoOptions);
-        console.log('✅ Connected to MongoDB successfully');
-        
-        // Handle connection events
-        mongoose.connection.on('error', (err) => {
-            console.error('❌ MongoDB connection error:', err);
-        });
-        
-        mongoose.connection.on('disconnected', () => {
-            console.warn('⚠️ MongoDB disconnected');
-        });
-        
-        mongoose.connection.on('reconnected', () => {
-            console.log('✅ MongoDB reconnected');
-        });
-        
-    } catch (error) {
-        console.error('❌ MongoDB connection failed:', error.message);
-        
-        // Exit process with failure in production
-        if (process.env.NODE_ENV === 'production') {
-            process.exit(1);
-        }
-    }
-};
 
-// Graceful shutdown handling
-const gracefulShutdown = (signal) => {
-    console.log(`\n🛑 Received ${signal}. Shutting down gracefully...`);
-    
-    if (mongoose.connection.readyState === 1) {
-        mongoose.connection.close(() => {
-            console.log('📦 MongoDB connection closed through app termination');
-            process.exit(0);
-        });
-    } else {
-        process.exit(0);
-    }
-};
-
-// Handle process termination
-process.on('SIGINT', () => gracefulShutdown('SIGINT'));
-process.on('SIGTERM', () => gracefulShutdown('SIGTERM'));
-
-// Handle uncaught exceptions
-process.on('uncaughtException', (error) => {
-    console.error('❌ Uncaught Exception:', error);
-    gracefulShutdown('uncaughtException');
-});
-
-process.on('unhandledRejection', (reason, promise) => {
-    console.error('❌ Unhandled Rejection at:', promise, 'reason:', reason);
-    gracefulShutdown('unhandledRejection');
-});
-
-// Start server only after database connection
+// --- 5. Server Startup and Graceful Shutdown ---
+// This excellent logic from your original file is preserved.
 const startServer = async () => {
     try {
-        await connectDB();
+        await connectDB(); // Use the imported database connector
         
-        const server = app.listen(PORT, () => {
-            console.log(`🚀 Server running on port ${PORT}`);
-            console.log(`📍 Environment: ${process.env.NODE_ENV || 'development'}`);
-            console.log(`🔗 API Base URL: http://localhost:${PORT}`);
-            console.log(`💊 Health check: http://localhost:${PORT}/health`);
+        const server = app.listen(config.port, () => {
+            console.log(`🚀 Server running in ${config.nodeEnv} mode on port ${config.port}`);
         });
         
-        // Handle server errors
         server.on('error', (error) => {
-            if (error.code === 'EADDRINUSE') {
-                console.error(`❌ Port ${PORT} is already in use`);
-            } else {
-                console.error('❌ Server error:', error);
-            }
+            console.error('❌ Server error:', error);
             process.exit(1);
         });
         
@@ -194,6 +87,28 @@ const startServer = async () => {
         process.exit(1);
     }
 };
+
+const gracefulShutdown = (signal) => {
+    console.log(`\n🛑 Received ${signal}. Shutting down gracefully...`);
+    mongoose.connection.close(() => {
+        console.log('📦 MongoDB connection closed.');
+        process.exit(0);
+    });
+};
+
+// Listen for termination signals
+process.on('SIGINT', () => gracefulShutdown('SIGINT'));
+process.on('SIGTERM', () => gracefulShutdown('SIGTERM'));
+
+// Handle critical process errors
+process.on('uncaughtException', (error) => {
+    console.error('❌ Uncaught Exception:', error);
+    process.exit(1);
+});
+process.on('unhandledRejection', (reason, promise) => {
+    console.error('❌ Unhandled Rejection at:', promise, 'reason:', reason);
+    process.exit(1);
+});
 
 // Initialize the application
 startServer();
