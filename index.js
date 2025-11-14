@@ -1,10 +1,13 @@
+// index.js
 const express = require('express');
 const mongoose = require('mongoose');
 const cors = require('cors');
+const cookieParser = require('cookie-parser');   // <- added
 require('dotenv').config();
 
 // Import routes
 const productRoutes = require('./routes/productRoutes');
+const authRoutes = require('./routes/authRoutes'); // <- added
 
 const app = express();
 const PORT = process.env.PORT || 5001;
@@ -15,13 +18,13 @@ const corsOptions = {
         // List of allowed origins
         const allowedOrigins = [
             'http://localhost:3000',
-            'http://localhost:3001', 
+            'http://localhost:3001',
             'https://smart-grocery-basket-frontend.vercel.app'
         ];
-        
+
         // Allow requests with no origin (like mobile apps or curl requests)
         if (!origin) return callback(null, true);
-        
+
         // Check if the origin is in our allowed list
         if (allowedOrigins.includes(origin)) {
             return callback(null, true);
@@ -39,6 +42,7 @@ const corsOptions = {
 app.use(cors(corsOptions));
 app.use(express.json({ limit: '10mb' })); // Add size limit for security
 app.use(express.urlencoded({ extended: true, limit: '10mb' }));
+app.use(cookieParser()); // <-- added so req.cookies works (needed for refresh token middleware)
 
 // Handle preflight requests for all routes
 app.options('*', cors(corsOptions));
@@ -63,6 +67,7 @@ app.get('/health', (req, res) => {
 
 // API Routes
 app.use('/api/products', productRoutes);
+app.use('/api/auth', authRoutes); // <-- mounts your auth routes at /api/auth/*
 
 // Root endpoint with API information
 app.get('/', (req, res) => {
@@ -71,7 +76,8 @@ app.get('/', (req, res) => {
         version: '1.0.0',
         endpoints: {
             health: '/health',
-            products: '/api/products'
+            products: '/api/products',
+            auth: '/api/auth'
         },
         documentation: 'API Documentation available at /api/docs'
     });
@@ -80,12 +86,12 @@ app.get('/', (req, res) => {
 // Global error handling middleware
 app.use((error, req, res, next) => {
     console.error('Unhandled error:', error);
-    
+
     // Don't leak error details in production
-    const message = process.env.NODE_ENV === 'production' 
-        ? 'Internal server error' 
+    const message = process.env.NODE_ENV === 'production'
+        ? 'Internal server error'
         : error.message;
-    
+
     res.status(error.status || 500).json({
         success: false,
         error: message,
@@ -114,23 +120,23 @@ const connectDB = async () => {
 
         await mongoose.connect(process.env.MONGO_URI, mongoOptions);
         console.log('✅ Connected to MongoDB successfully');
-        
+
         // Handle connection events
         mongoose.connection.on('error', (err) => {
             console.error('❌ MongoDB connection error:', err);
         });
-        
+
         mongoose.connection.on('disconnected', () => {
             console.warn('⚠️ MongoDB disconnected');
         });
-        
+
         mongoose.connection.on('reconnected', () => {
             console.log('✅ MongoDB reconnected');
         });
-        
+
     } catch (error) {
         console.error('❌ MongoDB connection failed:', error.message);
-        
+
         // Exit process with failure in production
         if (process.env.NODE_ENV === 'production') {
             process.exit(1);
@@ -141,7 +147,7 @@ const connectDB = async () => {
 // Graceful shutdown handling
 const gracefulShutdown = (signal) => {
     console.log(`\n🛑 Received ${signal}. Shutting down gracefully...`);
-    
+
     if (mongoose.connection.readyState === 1) {
         mongoose.connection.close(() => {
             console.log('📦 MongoDB connection closed through app termination');
@@ -171,14 +177,14 @@ process.on('unhandledRejection', (reason, promise) => {
 const startServer = async () => {
     try {
         await connectDB();
-        
+
         const server = app.listen(PORT, () => {
             console.log(`🚀 Server running on port ${PORT}`);
             console.log(`📍 Environment: ${process.env.NODE_ENV || 'development'}`);
             console.log(`🔗 API Base URL: http://localhost:${PORT}`);
             console.log(`💊 Health check: http://localhost:${PORT}/health`);
         });
-        
+
         // Handle server errors
         server.on('error', (error) => {
             if (error.code === 'EADDRINUSE') {
@@ -188,7 +194,7 @@ const startServer = async () => {
             }
             process.exit(1);
         });
-        
+
     } catch (error) {
         console.error('❌ Failed to start server:', error.message);
         process.exit(1);
