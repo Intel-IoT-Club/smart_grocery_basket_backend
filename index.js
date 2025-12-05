@@ -15,13 +15,13 @@ const corsOptions = {
         // List of allowed origins
         const allowedOrigins = [
             'http://localhost:3000',
-            'http://localhost:3001', 
+            'http://localhost:3001',
             'https://smart-grocery-basket-frontend.vercel.app'
         ];
-        
+
         // Allow requests with no origin (like mobile apps or curl requests)
         if (!origin) return callback(null, true);
-        
+
         // Check if the origin is in our allowed list
         if (allowedOrigins.includes(origin)) {
             return callback(null, true);
@@ -63,6 +63,7 @@ app.get('/health', (req, res) => {
 
 // API Routes
 app.use('/api/products', productRoutes);
+app.use('/api/auth', require('./routes/authRoutes'));
 
 // Root endpoint with API information
 app.get('/', (req, res) => {
@@ -80,12 +81,12 @@ app.get('/', (req, res) => {
 // Global error handling middleware
 app.use((error, req, res, next) => {
     console.error('Unhandled error:', error);
-    
+
     // Don't leak error details in production
-    const message = process.env.NODE_ENV === 'production' 
-        ? 'Internal server error' 
+    const message = process.env.NODE_ENV === 'production'
+        ? 'Internal server error'
         : error.message;
-    
+
     res.status(error.status || 500).json({
         success: false,
         error: message,
@@ -114,23 +115,23 @@ const connectDB = async () => {
 
         await mongoose.connect(process.env.MONGO_URI, mongoOptions);
         console.log('✅ Connected to MongoDB successfully');
-        
+
         // Handle connection events
         mongoose.connection.on('error', (err) => {
             console.error('❌ MongoDB connection error:', err);
         });
-        
+
         mongoose.connection.on('disconnected', () => {
             console.warn('⚠️ MongoDB disconnected');
         });
-        
+
         mongoose.connection.on('reconnected', () => {
             console.log('✅ MongoDB reconnected');
         });
-        
+
     } catch (error) {
         console.error('❌ MongoDB connection failed:', error.message);
-        
+
         // Exit process with failure in production
         if (process.env.NODE_ENV === 'production') {
             process.exit(1);
@@ -141,7 +142,7 @@ const connectDB = async () => {
 // Graceful shutdown handling
 const gracefulShutdown = (signal) => {
     console.log(`\n🛑 Received ${signal}. Shutting down gracefully...`);
-    
+
     if (mongoose.connection.readyState === 1) {
         mongoose.connection.close(() => {
             console.log('📦 MongoDB connection closed through app termination');
@@ -171,14 +172,14 @@ process.on('unhandledRejection', (reason, promise) => {
 const startServer = async () => {
     try {
         await connectDB();
-        
+
         const server = app.listen(PORT, () => {
             console.log(`🚀 Server running on port ${PORT}`);
             console.log(`📍 Environment: ${process.env.NODE_ENV || 'development'}`);
             console.log(`🔗 API Base URL: http://localhost:${PORT}`);
             console.log(`💊 Health check: http://localhost:${PORT}/health`);
         });
-        
+
         // Handle server errors
         server.on('error', (error) => {
             if (error.code === 'EADDRINUSE') {
@@ -188,7 +189,7 @@ const startServer = async () => {
             }
             process.exit(1);
         });
-        
+
     } catch (error) {
         console.error('❌ Failed to start server:', error.message);
         process.exit(1);
