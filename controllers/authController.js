@@ -58,6 +58,16 @@ exports.register = async (req, res) => {
         }
     } catch (error) {
         console.error('Register error:', error);
+        
+        // Handle Mongoose validation errors
+        if (error.name === 'ValidationError') {
+            const messages = Object.values(error.errors).map(val => val.message);
+            return res.status(400).json({
+                success: false,
+                error: messages.join(', ')
+            });
+        }
+        
         res.status(500).json({
             success: false,
             error: 'Server error'
