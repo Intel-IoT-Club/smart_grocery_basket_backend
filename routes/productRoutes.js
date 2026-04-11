@@ -1,17 +1,18 @@
 const express = require('express');
 const router = express.Router();
 const Product = require('../models/Product');
+const { protect, authorize } = require('../middleware/authMiddleware');
 
 /**
  * @desc    Create a new product
  * @route   POST /api/products
  * @access  Public
  */
-router.post('/', async (req, res) => {
+router.post('/', protect, authorize('owner'), async (req, res) => {
     try {
         // Validate required fields
         const { productId, name, mrpPrice, stock } = req.body;
-        
+
         if (!productId || !name || mrpPrice === undefined || stock === undefined) {
             return res.status(400).json({
                 success: false,
@@ -30,7 +31,7 @@ router.post('/', async (req, res) => {
 
         const newProduct = new Product(req.body);
         const savedProduct = await newProduct.save();
-        
+
         res.status(201).json({
             success: true,
             data: savedProduct,
@@ -38,7 +39,7 @@ router.post('/', async (req, res) => {
         });
     } catch (error) {
         console.error('Create product error:', error);
-        
+
         // Handle validation errors
         if (error.name === 'ValidationError') {
             const errors = Object.values(error.errors).map(err => err.message);
@@ -48,7 +49,7 @@ router.post('/', async (req, res) => {
                 details: errors
             });
         }
-        
+
         // Handle duplicate key errors
         if (error.code === 11000) {
             return res.status(409).json({
@@ -56,7 +57,7 @@ router.post('/', async (req, res) => {
                 error: 'Product with this ID already exists'
             });
         }
-        
+
         res.status(500).json({
             success: false,
             error: 'Internal server error while creating product'
@@ -72,25 +73,25 @@ router.post('/', async (req, res) => {
 router.get('/', async (req, res) => {
     try {
         const { category, inStock, page = 1, limit = 50, search } = req.query;
-        
+
         // Build filter object
         const filter = {};
-        
+
         if (category) {
             filter.category = category;
         }
-        
+
         if (inStock === 'true') {
             filter.stock = { $gt: 0 };
         }
-        
+
         if (search) {
             filter.$text = { $search: search };
         }
-        
+
         // Calculate pagination
         const skip = (parseInt(page) - 1) * parseInt(limit);
-        
+
         // Execute query with pagination
         const [products, total] = await Promise.all([
             Product.find(filter)
@@ -99,7 +100,7 @@ router.get('/', async (req, res) => {
                 .sort({ createdAt: -1 }),
             Product.countDocuments(filter)
         ]);
-        
+
         res.json({
             success: true,
             data: products,
@@ -127,16 +128,16 @@ router.get('/', async (req, res) => {
 router.get('/:id', async (req, res) => {
     try {
         const { id } = req.params;
-        
+
         if (!id || id.trim() === '') {
             return res.status(400).json({
                 success: false,
                 error: 'Product ID is required'
             });
         }
-        
+
         const product = await Product.findOne({ productId: id.trim() });
-        
+
         if (!product) {
             return res.status(404).json({
                 success: false,
@@ -144,7 +145,7 @@ router.get('/:id', async (req, res) => {
                 message: `No product found with ID: ${id}`
             });
         }
-        
+
         res.json({
             success: true,
             data: product
@@ -163,17 +164,17 @@ router.get('/:id', async (req, res) => {
  * @route   PUT /api/products/:id
  * @access  Public
  */
-router.put('/:id', async (req, res) => {
+router.put('/:id', protect, authorize('owner'), async (req, res) => {
     try {
         const { id } = req.params;
-        
+
         if (!id || id.trim() === '') {
             return res.status(400).json({
                 success: false,
                 error: 'Product ID is required'
             });
         }
-        
+
         // Prevent updating productId to avoid conflicts
         if (req.body.productId && req.body.productId !== id) {
             return res.status(400).json({
@@ -181,17 +182,17 @@ router.put('/:id', async (req, res) => {
                 error: 'Cannot change product ID'
             });
         }
-        
+
         const updatedProduct = await Product.findOneAndUpdate(
             { productId: id.trim() },
             { ...req.body, productId: id.trim() }, // Ensure productId remains unchanged
-            { 
-                new: true, 
+            {
+                new: true,
                 runValidators: true,
                 context: 'query'
             }
         );
-        
+
         if (!updatedProduct) {
             return res.status(404).json({
                 success: false,
@@ -199,7 +200,7 @@ router.put('/:id', async (req, res) => {
                 message: `No product found with ID: ${id}`
             });
         }
-        
+
         res.json({
             success: true,
             data: updatedProduct,
@@ -207,7 +208,7 @@ router.put('/:id', async (req, res) => {
         });
     } catch (error) {
         console.error('Update product error:', error);
-        
+
         // Handle validation errors
         if (error.name === 'ValidationError') {
             const errors = Object.values(error.errors).map(err => err.message);
@@ -217,7 +218,7 @@ router.put('/:id', async (req, res) => {
                 details: errors
             });
         }
-        
+
         res.status(500).json({
             success: false,
             error: 'Internal server error while updating product'
@@ -230,19 +231,19 @@ router.put('/:id', async (req, res) => {
  * @route   DELETE /api/products/:id
  * @access  Public
  */
-router.delete('/:id', async (req, res) => {
+router.delete('/:id', protect, authorize('owner'), async (req, res) => {
     try {
         const { id } = req.params;
-        
+
         if (!id || id.trim() === '') {
             return res.status(400).json({
                 success: false,
                 error: 'Product ID is required'
             });
         }
-        
+
         const deletedProduct = await Product.findOneAndDelete({ productId: id.trim() });
-        
+
         if (!deletedProduct) {
             return res.status(404).json({
                 success: false,
@@ -250,7 +251,7 @@ router.delete('/:id', async (req, res) => {
                 message: `No product found with ID: ${id}`
             });
         }
-        
+
         res.json({
             success: true,
             message: 'Product deleted successfully',
